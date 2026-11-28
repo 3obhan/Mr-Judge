@@ -29,7 +29,8 @@ r = await call('/api/account', { body: { action: 'create' } }); const key = r.js
 r = await call('/api/credits', { body: { action: 'spend' }, key }); assert.equal(r.json.credits, 1); const ticket = r.json.ticket;
 r = await call('/api/gemini', { body: { model: 'gemini-3.8-flash', body: { contents: [{ role: 'user', parts: [{ text: 'judge' }] }] }, ticket }, key });
 assert.equal(r.status, 200, 'Gemini out of quota -> the backup (Groq) answers'); assert.equal(r.json.candidates[0].content.parts[0].text, '{"from":"backup"}');
-r = await call('/api/credits', { body: { action: 'refund', ticket }, key }); assert.equal(r.status, 409);
+r = await call('/api/credits', { body: { action: 'complete', ticket }, key }); assert.equal(r.status, 200, 'the delivered analysis locks the ticket');
+r = await call('/api/credits', { body: { action: 'refund', ticket }, key }); assert.equal(r.status, 409, 'delivered: no refund');
 for (let i = 0; i < 2; i += 1) r = await call('/api/credits', { body: { action: 'spend' }, key }); assert.equal(r.status, 402);
 r = await call('/api/credits', { body: { action: 'balance' }, key }); assert.equal(r.json.credits, 0);
 // payment link: submit + approve

@@ -3,15 +3,15 @@
  *   { action: 'create', callbackUrl } -> { trackId, payUrl }
  *   { action: 'verify', trackId }     -> { credits, granted, refNumber }
  */
-import { ProxyAgent } from 'undici';
+import { createHmac } from 'node:crypto';
 import { cmd } from './_lib/redis.js';
 import { guard, body, originAllowed, PACK_CREDITS, PACK_PRICE_TOMAN } from './_lib/http.js';
 import { authUser, creditsKey, grantPurchase } from './_lib/auth.js';
+import { gatewayFetch } from './_lib/gatewayFetch.js';
 
 const merchant = () => process.env.ZIBAL_MERCHANT || '';
 const amountRial = () => PACK_PRICE_TOMAN * 10;
 const apiBase = () => process.env.ZIBAL_API_BASE || 'https://gateway.zibal.ir';
-const proxyAgent = process.env.FIXIE_URL ? new ProxyAgent(process.env.FIXIE_URL) : undefined;
 
 const safeUrl = (req, value) => {
   try {
@@ -23,11 +23,25 @@ const safeUrl = (req, value) => {
 };
 
 async function zibal(path, payload) {
-  const response = await fetch(`${apiBase()}/v1/${path}`, {
+  const url = `${apiBase()}/v1/${path}`;
+  const bodyText = JSON.stringify({ merchant: merchant(), ...payload });
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  // Through our own relay (relay/payment-relay.mjs): sign the call so the relay knows it is ours.
+  // The relay verifies HMAC(secret, "<unix seconds>.<path>.<body>") and strips the /zibal prefix.
+  const secret = process.env.ZIBAL_RELAY_SECRET || '';
+  if (secret) {
+    const ts = String(Math.floor(Date.now() / 1000));
+    headers['x-relay-ts'] = ts;
+    headers['x-relay-sig'] = createHmac('sha256', secret).update(`${ts}.${new URL(url).pathname}.${bodyText}`).digest('hex');
+  }
+  // gatewayFetch reads FIXIE_URL at call time and sends the call through the static-IP proxy
+  // when it is set (plain fetch otherwise). Do not use undici's ProxyAgent here: a dispatcher
+  // from the npm undici copy does not work with the runtime's built-in fetch, and the request
+  // never reaches the proxy.
+  const response = await gatewayFetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ merchant: merchant(), ...payload }),
-    ...(proxyAgent ? { dispatcher: proxyAgent } : {}),
+    headers,
+    body: bodyText,
   });
   return response.json().catch(() => ({}));
 }
@@ -83,7 +97,9 @@ export default async function handler(req, res) {
 
       try {
         const data = await zibal('verify', { trackId: Number(trackId) });
-        if (![100, 201].includes(data.result) || (data.amount && Number(data.amount) !== amountRial())) {
+        // The gateway echoes the orderId from the create call (our account uid): refuse if it is
+        // not this account's order, even though zb:<trackId> already binds the trackId to the user.
+        if (![100, 201].includes(data.result) || (data.amount && Number(data.amount) !== amountRial()) || (data.orderId && data.orderId !== user.uid)) {
           throw Object.assign(new Error('Payment not verified'), { code: 'NOT_PAID', zibalCode: data.result });
         }
         const credits = await grantPurchase(user.uid, PACK_CREDITS);

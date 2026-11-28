@@ -5,7 +5,8 @@
  * Request body: { model, body, kind, ticket }
  *   kind 'judge' (default): needs `ticket` from /api/credits {action:'spend'} (one credit = one analysis).
  *                           A ticket allows at most MAX_OK_CALLS successful answers.
- *   kind 'stt'            : voice -> text while writing a case; free, but needs an account and a daily cap.
+ *   kind 'stt'            : voice -> text while writing a case; free, but needs an account with at least
+ *                           one analysis credit (the microphone is hidden otherwise) and a daily cap.
  * Header: Authorization: Bearer <account key>
  *
  * Set on Vercel (Settings → Environment Variables):

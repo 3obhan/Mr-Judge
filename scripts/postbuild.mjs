@@ -2,8 +2,11 @@
  * Runs after `vite build` (see package.json "build"). Gives every language its own real page so search engines and
  * link previews see the right language:
  *   dist/en/index.html, dist/de/index.html, ... with <html lang dir>, a translated <title> and description,
- * and, if VITE_SITE_URL is set (e.g. https://yourdomain.com), canonical + hreflang links, sitemap.xml and robots.txt.
+ * and, if a site address is known, canonical + hreflang links, sitemap.xml and robots.txt. The address comes from
+ * SITE_URL, else VITE_SITE_URL, else Vercel's VERCEL_PROJECT_PRODUCTION_URL (which is just a host, so https:// is added).
  * The root dist/index.html stays as the entry that sends visitors to their language.
+ * The Persian page (dist/fa/index.html) also gets Enamad's trust seal right after the app root,
+ * so Enamad's checker finds it in the static HTML (see src/lib/enamad.js).
  * Also writes _redirects and _routes.json for Cloudflare Pages (other hosts ignore them).
  */
 import fs from 'node:fs';
@@ -12,8 +15,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = process.env.DIST_DIR || path.join(root, 'dist');
-const site = String(process.env.VITE_SITE_URL || '').replace(/\/$/, '');
+const site = String(
+  process.env.SITE_URL ||
+  process.env.VITE_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+).replace(/\/$/, '');
 const { LANGUAGES } = await import(new URL('../src/locales/index.js', import.meta.url));
+const { enamadHtml } = await import(new URL('../src/lib/enamad.js', import.meta.url));
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const source = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
@@ -34,9 +42,17 @@ for (const l of LANGUAGES) {
     site ? `<link rel="canonical" href="${site}/${l.code}/" />` : '',
     alternates,
   ].filter(Boolean).join('\n    ');
-  const html = source
+  let html = source
     .replace(/<html[^>]*>/, `<html lang="${l.code}" dir="${l.dir}">`)
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>\n    ${head}`);
+  // Persian page only: Enamad's trust seal, right after the app root.
+  // <EnamadSeal> shows/hides this static seal when the language changes.
+  if (l.code === 'fa') {
+    html = html.replace(
+      '<div id="root"></div>',
+      `<div id="root"></div>\n    <div id="enamad-static" style="display:flex;justify-content:center;padding-top:1.5rem;padding-bottom:7rem;"><div style="transform:scale(0.6);transform-origin:center top;">${enamadHtml()}</div></div>`
+    );
+  }
   fs.mkdirSync(path.join(dist, l.code), { recursive: true });
   fs.writeFileSync(path.join(dist, l.code, 'index.html'), html);
 }

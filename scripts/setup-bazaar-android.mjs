@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const cfg = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
-const appId = cfg.appId;
+// The app id lives in capacitor.config.ts (APP_ID env, default com.yourname.mrjudge):
+// there is only one Capacitor config, so read the same value here instead of a second file.
+const appId = (process.env.APP_ID || 'com.yourname.mrjudge').trim();
 const KOTLIN = '2.1.20';
 const POOLAKEY = 'com.github.cafebazaar.Poolakey:poolakey:2.2.0';
 const manual = [];
@@ -19,7 +20,7 @@ const read = (p) => fs.readFileSync(p, 'utf8');
 const write = (p, s) => fs.writeFileSync(p, s);
 const androidDir = path.join(root, 'android');
 if (!fs.existsSync(androidDir)) { console.error('android/ not found. Run: npx cap add android'); process.exit(1); }
-if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(appId)) { console.error(`Bad appId "${appId}" in capacitor.config.json`); process.exit(1); }
+if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(appId)) { console.error(`Bad appId "${appId}" (set APP_ID, e.g. APP_ID=com.example.app)`); process.exit(1); }
 
 // 1) Plugin source + MainActivity
 const javaDir = path.join(androidDir, 'app/src/main/java', ...appId.split('.'));

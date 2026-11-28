@@ -221,6 +221,8 @@ const t3 = (await call('credits', { action: 'spend' }, { key })).body.ticket;
 const other = await anon();
 r = await call('gemini', { model: 'gemini-3.8-flash', body: { contents: [{}] }, ticket: t3 }, { key: other }); assert.equal(r.status, 402);
 r = await call('credits', { action: 'refund', ticket: t3 }, { key: other }); assert.equal(r.status, 404);
+r = await call('gemini', { model: 'gemini-3.8-flash', body: { contents: [{}] }, kind: 'stt' }, { key }); assert.equal(r.status, 402, 'voice-to-text needs at least one credit');
+r = await call('credits', { action: 'refund', ticket: t3 }, { key }); assert.equal(r.status, 200, 'the unspent ticket gives the credit back');
 r = await call('gemini', { model: 'gemini-3.8-flash', body: { contents: [{}] }, kind: 'stt' }, { key }); assert.equal(r.status, 200);
 r = await call('gemini', { model: 'gemini-3.8-flash', body: { contents: [{}] }, kind: 'stt' }); assert.equal(r.status, 401);
 console.log('ok credits+gemini');
@@ -251,9 +253,10 @@ r = await call('gemini', gem({ ticket: tk }), { key: fbKey }); assert.equal(r.st
 r = await call('credits', { action: 'complete', ticket: tk }, { key: fbKey }); assert.equal(r.status, 200);
 r = await call('credits', { action: 'refund', ticket: tk }, { key: fbKey }); assert.equal(r.status, 409, 'completed fallback analysis cannot be refunded');
 delete process.env.AI_PRIMARY;
-// voice -> text
+// voice -> text (needs an account with at least one credit, like the microphone in the UI)
+const sttKey = await anon(); await verifyEmail(sttKey, 'stt@x.test');
 groqCalls.length = 0; geminiMode = '429';
-r = await call('gemini', { model: 'gemini-3.8-flash', kind: 'stt', body: { contents: [{ role: 'user', parts: [{ text: 'Language code: fa.\nYou are a professional Persian (Farsi) speech-to-text engine.' }, { inlineData: { mimeType: 'audio/wav', data: Buffer.from('RIFFxxxxWAVE').toString('base64') } }] }] } }, { key: fbKey });
+r = await call('gemini', { model: 'gemini-3.8-flash', kind: 'stt', body: { contents: [{ role: 'user', parts: [{ text: 'Language code: fa.\nYou are a professional Persian (Farsi) speech-to-text engine.' }, { inlineData: { mimeType: 'audio/wav', data: Buffer.from('RIFFxxxxWAVE').toString('base64') } }] }] } }, { key: sttKey });
 assert.equal(r.status, 200); assert.deepEqual(JSON.parse(r.body.candidates[0].content.parts[0].text), { transcript: 'سلام دنیا' }, 'voice goes to Whisper, the transcript is trimmed');
 assert.match(groqCalls[0].raw, /whisper-large-v3-turbo/); assert.match(groqCalls[0].raw, /name="language"\r\n\r\nfa/); assert.match(groqCalls[0].raw, /filename="audio\.wav"/);
 // without a backup key everything stays as before
@@ -272,18 +275,18 @@ assert.equal(r.status, 429); console.log('ok rate limit');
 r = await call('zibal', { action: 'create', callbackUrl: 'https://evil.test/x' }, { key }); assert.equal(r.status, 400, 'open redirect blocked');
 process.env.ZIBAL_MERCHANT = 'wrong'; r = await call('zibal', { action: 'create', callbackUrl: 'https://site.test/?zb=1' }, { key }); assert.equal(r.status, 502); assert.equal(r.body.zibalCode, 102, "the gateway's result code is passed on (115 would mean: IP not registered)"); process.env.ZIBAL_MERCHANT = 'zibal-merchant-1';
 r = await call('zibal', { action: 'create', callbackUrl: 'https://site.test/?zb=1' }, { key }); assert.equal(r.status, 200); const tid = r.body.trackId; assert.equal(r.body.payUrl, `https://gateway.zibal.ir/start/${tid}`);
-assert.equal(JSON.parse(lastZibalBody).amount, 2500000, 'the price is set by the server, in Rial'); assert.match(JSON.parse(lastZibalBody).orderId, /^[a-f0-9]{16}$/); assert.equal(lastZibalHeaders['x-relay-sig'], undefined, 'no relay -> no signature');
+assert.equal(JSON.parse(lastZibalBody).amount, 2500000, 'the price is set by the server, in Rial'); assert.match(JSON.parse(lastZibalBody).orderId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, 'orderId is the account uid (a UUID)'); assert.equal(lastZibalHeaders['x-relay-sig'], undefined, 'no relay -> no signature');
 r = await call('zibal', { action: 'verify', trackId: 'abc' }, { key }); assert.equal(r.status, 400); r = await call('zibal', { action: 'verify', trackId: tid }, { key: other }); assert.equal(r.status, 404, "another account cannot redeem my payment");
 const zb0 = await credits(key);
 r = await call('zibal', { action: 'verify', trackId: tid }, { key }); assert.equal(r.status, 402, 'unpaid -> no credits'); assert.equal(r.body.zibalCode, 202); assert.equal(await credits(key), zb0);
-zbPayments.get(tid).paid = true;
+zbPayments.get(String(tid)).paid = true;
 r = await call('zibal', { action: 'verify', trackId: tid }, { key }); assert.equal(r.status, 200); assert.equal(r.body.granted, true); assert.equal(r.body.credits, zb0 + 5); assert.equal(r.body.refNumber, 555);
 r = await call('zibal', { action: 'verify', trackId: tid }, { key }); assert.equal(r.body.granted, false, 'second verify gives nothing'); assert.equal(await credits(key), zb0 + 5);
 const newZb = async () => (await call('zibal', { action: 'create', callbackUrl: 'https://site.test/' }, { key })).body.trackId;
-const zt2 = await newZb(); Object.assign(zbPayments.get(zt2), { paid: true, verified: true }); // already verified at the gateway (a retry after a crash)
+const zt2 = await newZb(); Object.assign(zbPayments.get(String(zt2)), { paid: true, verified: true }); // already verified at the gateway (a retry after a crash)
 r = await call('zibal', { action: 'verify', trackId: zt2 }, { key }); assert.equal(r.body.granted, true, 'result 201 still counts, once'); r = await call('zibal', { action: 'verify', trackId: zt2 }, { key }); assert.equal(r.body.granted, false);
-const zt3 = await newZb(); Object.assign(zbPayments.get(zt3), { paid: true, amount: 1000 }); r = await call('zibal', { action: 'verify', trackId: zt3 }, { key }); assert.equal(r.status, 402, 'a different amount is refused');
-const zt4 = await newZb(); Object.assign(zbPayments.get(zt4), { paid: true, orderId: 'someone-elses-order' }); r = await call('zibal', { action: 'verify', trackId: zt4 }, { key }); assert.equal(r.status, 402, 'a different order is refused');
+const zt3 = await newZb(); Object.assign(zbPayments.get(String(zt3)), { paid: true, amount: 1000 }); r = await call('zibal', { action: 'verify', trackId: zt3 }, { key }); assert.equal(r.status, 402, 'a different amount is refused');
+const zt4 = await newZb(); Object.assign(zbPayments.get(String(zt4)), { paid: true, orderId: 'someone-elses-order' }); r = await call('zibal', { action: 'verify', trackId: zt4 }, { key }); assert.equal(r.status, 402, 'a different order is refused');
 // through our relay: the call is signed for the relay (path with the /zibal prefix)
 process.env.ZIBAL_API_BASE = `${EXT}/zibal`; process.env.ZIBAL_RELAY_SECRET = 'relay-secret-1234567890';
 r = await call('zibal', { action: 'create', callbackUrl: 'https://site.test/?zb=1' }, { key }); assert.equal(r.status, 200);
@@ -301,7 +304,7 @@ await new Promise((r) => fixieMock.listen(0, '127.0.0.1', r));
 process.env.FIXIE_URL = `http://fixie:s3cret@127.0.0.1:${fixieMock.address().port}`;
 r = await call('zibal', { action: 'create', callbackUrl: 'https://site.test/?zb=1' }, { key }); assert.equal(r.status, 200, 'Zibal works through the proxy');
 assert.equal(proxySeen.length, 1); assert.equal(proxySeen[0].url, `${EXT}/v1/request`); assert.equal(proxySeen[0].auth, `Basic ${Buffer.from('fixie:s3cret').toString('base64')}`);
-const viaProxy = await newZb(); Object.assign(zbPayments.get(viaProxy), { paid: true });
+const viaProxy = await newZb(); Object.assign(zbPayments.get(String(viaProxy)), { paid: true });
 r = await call('zibal', { action: 'verify', trackId: viaProxy }, { key }); assert.equal(r.body.granted, true, 'create AND verify go through the proxy'); assert.equal(proxySeen.length, 3, 'two calls for newZb/verify: create + verify (plus the first create)');
 r = await call('stripe', { action: 'create', returnUrl: 'https://site.test/?pay=stripe', cancelUrl: 'https://site.test/' }, { key }); assert.equal(r.status, 200); assert.equal(proxySeen.length, 3, 'Stripe does not use the proxy');
 delete process.env.FIXIE_URL; fixieMock.close();

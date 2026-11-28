@@ -42,7 +42,8 @@ r = await call('/api/account', { body: { action: 'me' }, key }); assert.equal(r.
 r = await call('/api/account', { body: { action: 'me' } }); assert.equal(r.status, 401);
 r = await call('/api/credits', { body: { action: 'spend' }, key }); assert.equal(r.json.credits, 1); const ticket = r.json.ticket;
 r = await call('/api/gemini', { body: { model: 'gemini-3.8-flash', body: { contents: [{ role: 'user', parts: [{ text: 'hi' }] }] }, ticket }, key }); assert.equal(r.status, 200); assert.equal(geminiCalls, 1);
-r = await call('/api/credits', { body: { action: 'refund', ticket }, key }); assert.equal(r.status, 409, 'answered: no refund');
+r = await call('/api/credits', { body: { action: 'complete', ticket }, key }); assert.equal(r.status, 200, 'the delivered analysis locks the ticket');
+r = await call('/api/credits', { body: { action: 'refund', ticket }, key }); assert.equal(r.status, 409, 'delivered: no refund');
 r = await call('/api/gemini', { body: { model: 'gemini-3.8-flash', body: { contents: [{}] } }, key }); assert.equal(r.status, 402, 'no ticket, no AI');
 for (let i = 0; i < 2; i += 1) r = await call('/api/credits', { body: { action: 'spend' }, key });
 assert.equal(r.status, 402); assert.equal(r.json.error, 'NO_CREDITS'); r = await call('/api/credits', { body: { action: 'balance' }, key }); assert.equal(r.json.credits, 0, 'never below zero');
