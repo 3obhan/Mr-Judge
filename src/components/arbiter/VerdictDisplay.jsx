@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Scale,
   CheckCircle2,
-  AlertCircle,
   Equal,
   Loader2,
   Copy

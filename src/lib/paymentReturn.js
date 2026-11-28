@@ -16,17 +16,25 @@ export function captureReturnFromPayment() {
     let cancelled = false;
 
     if (q.get('zb') === '1') {
-      const a = q.get('Authority');
-      if (q.get('Status') === 'OK' && /^[A-Za-z0-9]{10,64}$/.test(a || '')) {
-        found = { provider: 'zibal', id: a };
-      } else {
-        cancelled = true;
-      }
-    } else if (q.get('success') != null && q.get('trackId')) {
-      // زیبال: ?success=1&trackId=...
-      const t = q.get('trackId');
-      if (q.get('success') === '1' && /^\d{5,20}$/.test(t || '')) {
-        found = { provider: 'zibal', id: t };
+      // Zibal sends the buyer back to "<site>?zb=1" with its own parameters appended:
+      //   ?zb=1&success=1&status=2&trackId=3123456&orderId=...
+      // (The Authority/Status=OK form is another gateway's return; only use it when Authority is present,
+      // otherwise it would swallow Zibal's own callback, which has no Authority parameter.)
+      if (q.get('Authority') != null) {
+        const a = q.get('Authority');
+        if (q.get('Status') === 'OK' && /^[A-Za-z0-9]{10,64}$/.test(a || '')) {
+          found = { provider: 'zibal', id: a };
+        } else {
+          cancelled = true;
+        }
+      } else if (q.get('success') != null && q.get('trackId')) {
+        // زیبال: ?success=1&trackId=...
+        const t = q.get('trackId');
+        if (q.get('success') === '1' && /^\d{5,20}$/.test(t || '')) {
+          found = { provider: 'zibal', id: t };
+        } else {
+          cancelled = true;
+        }
       } else {
         cancelled = true;
       }
